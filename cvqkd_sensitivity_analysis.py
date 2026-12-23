@@ -1,66 +1,32 @@
+'''Illustrative classical Gaussian-channel information sensitivity.
+Not a CV-QKD security proof, secret-key rate, or secure distance calculation.
+'''
 import numpy as np
-import matplotlib.pyplot as plt
+ALPHA=.2
+VA=3.0 # modulation variance above the vacuum in shot-noise units
 
-# ========================= PARAMETERS (match your thesis) =========================
-alpha     = 0.2      # fiber loss [dB/km]
-V         = 4.0      # Alice modulation variance [SNU]
-beta      = 0.95     # reconciliation efficiency
-eps_sig   = 0.01     # intrinsic signal excess noise [SNU]
+def transmittance(L,alpha=ALPHA):
+    L=np.asarray(L,dtype=float)
+    if np.any(L<0) or alpha<0:raise ValueError("nonnegative distance and attenuation required")
+    return 10**(-alpha*L/10)
 
-# Classical LO noise contribution (only present in traditional case)
-eps_LO    = 0.08     # realistic value that gives clear ~35 km advantage
+def mutual_information(L,eps_input,eps_detector=0.,V_A=VA):
+    '''Y=sqrt(T) X+Z, X~N(0,V_A), Var(Z)=1+T eps_input+eps_detector.
+    All noise is stipulated in the named reference plane; no Eve model.
+    I(X;Y)=1/2 log2(1+T V_A / Var(Z)).
+    '''
+    if min(eps_input,eps_detector,V_A)<0:raise ValueError("variances must be nonnegative")
+    T=transmittance(L)
+    return .5*np.log2(1+T*V_A/(1+T*eps_input+eps_detector))
 
-# ========================= KEY-RATE FUNCTION =========================
-def transmittance(L):
-    return 10**(-alpha * L / 10.0)
+def main():
+    import matplotlib.pyplot as plt
+    L=np.linspace(0,150,301)
+    fig,ax=plt.subplots(figsize=(8,5))
+    ax.plot(L,mutual_information(L,.01,.08),"r--",label="Additional detector noise 0.08")
+    ax.plot(L,mutual_information(L,.01,0),"b-",label="No additional detector noise (idealized)")
+    ax.set(xlabel="Distance (km)",ylabel="Classical mutual information (bits/sample)",title="Gaussian observation model — not secret-key rate")
+    ax.legend();ax.grid(alpha=.2);fig.tight_layout()
+    fig.savefig("gaussian_information_sensitivity.png",dpi=150);plt.close(fig)
 
-def secret_key_rate(L, eps_total):
-    """Simplified but realistic asymptotic key rate for GG02 reverse reconciliation"""
-    T = transmittance(L)
-    
-    V_B  = 1 + T * (V - 1) + eps_total          # Bob's variance
-    V_BA = 1 + T * eps_total                    # conditional variance
-    
-    I_AB = 0.5 * np.log2(V_B / V_BA)            # mutual information
-    
-    # Holevo information χ_BE (standard approximation used in many CV-QKD papers)
-    chi_BE = 0.5 * np.log2(V_B) - 0.5 * np.log2(V_BA)
-    
-    K = beta * I_AB - chi_BE
-    return np.maximum(K, 0.0)                   # rate cannot be negative
-
-# ========================= COMPUTE CURVES =========================
-L = np.linspace(0, 150, 301)                    # distance in km
-
-K_traditional = secret_key_rate(L, eps_sig + eps_LO)   # LO noise not removed
-K_agnostic    = secret_key_rate(L, eps_sig)            # LO noise cleanly separated
-
-# ========================= PLOT =========================
-plt.figure(figsize=(10, 6.5))
-
-plt.plot(L, K_traditional, 'r--', lw=2.8, label='Traditional (LO classical noise included)')
-plt.plot(L, K_agnostic,    'b-',  lw=2.8, label='Agnostic protocol (LO noise separated via law of total covariance)')
-
-plt.xlabel('Fiber distance (km)', fontsize=14)
-plt.ylabel('Asymptotic secret-key rate (bits/pulse)', fontsize=14)
-plt.title('CV-QKD Sensitivity Analysis\n'
-          'Advantage of the Local-Oscillator-Agnostic Protocol\n'
-          f'(V = {V} SNU, β = {beta}, ε_sig = {eps_sig} SNU, α = {alpha} dB/km)',
-          fontsize=15, pad=20)
-
-plt.grid(True, alpha=0.3)
-plt.legend(fontsize=13, loc='upper right')
-plt.xticks(fontsize=12)
-plt.yticks(fontsize=12)
-
-# Highlight the improvement
-plt.axvline(x=85, color='gray', linestyle=':', alpha=0.7)
-plt.axvline(x=122, color='gray', linestyle=':', alpha=0.7)
-
-plt.tight_layout()
-plt.savefig('cvqkd_sensitivity.png', dpi=400, bbox_inches='tight')
-plt.show()
-
-print("✅ Plot saved as 'cvqkd_sensitivity.png'")
-print(f"   Traditional secure range  ≈ {L[np.where(K_traditional > 0)[0][-1]]:.0f} km")
-print(f"   Agnostic secure range     ≈ {L[np.where(K_agnostic > 0)[0][-1]]:.0f} km")
+if __name__=="__main__":main()
