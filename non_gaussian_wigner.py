@@ -1,67 +1,30 @@
-# ==================== RUN THIS IN GOOGLE COLAB ====================
-!pip install qutip matplotlib numpy scipy --quiet
-
-import qutip as qt
+'''Illustrative squeezed vacuum / even-cat mixture and additive displacement noise.
+Gaussian convolution is a forward noise model; multiplying by a scalar and
+renormalizing cannot invert the convolution.
+'''
 import numpy as np
-import matplotlib.pyplot as plt
+from scipy.ndimage import gaussian_filter
 
-# Parameters from the thesis
-r = 0.5
-alpha = 1.5
-cat_weight = 0.10
-C0 = 0.05
-N = 40
+def convolve_wigner(W,grid,C0):
+    grid=np.asarray(grid);W=np.asarray(W)
+    if C0<0 or len(grid)<2 or W.shape!=(len(grid),len(grid)):raise ValueError("invalid variance or grid")
+    dx=grid[1]-grid[0]
+    if dx<=0 or not np.allclose(np.diff(grid),dx):raise ValueError("uniform increasing grid required")
+    return gaussian_filter(W,np.sqrt(C0)/dx,mode="constant",cval=0.)
 
-# Create states
-vac = qt.basis(N, 0)
-S = qt.squeeze(N, r)
-squeezed = S * vac
-cat = (qt.coherent(N, alpha) + qt.coherent(N, -alpha)).unit()
-
-rho_ideal = (1 - cat_weight) * squeezed * squeezed.dag() + \
-            cat_weight * cat * cat.dag()
-
-# Wigner functions
-xvec = np.linspace(-6, 6, 201)
-W_ideal = qt.wigner(rho_ideal, xvec, xvec)
-
-# Add classical noise
-sigma = np.sqrt(C0)
-dx = xvec[1] - xvec[0]
-W_noisy = np.zeros_like(W_ideal)
-for i, x in enumerate(xvec):
-    for j, p in enumerate(xvec):
-        gauss = np.exp( -((xvec - x)**2 + (xvec - p)**2) / (2 * sigma**2) )
-        gauss /= (2 * np.pi * sigma**2)
-        W_noisy[i, j] = np.sum(W_ideal * gauss) * dx**2
-
-W_recovered = W_noisy * (1 + C0)
-
-# Normalize
-W_ideal     = W_ideal     / (np.sum(W_ideal)     * dx**2)
-W_recovered = W_recovered / (np.sum(W_recovered) * dx**2)
-
-# Plot
-fig, axs = plt.subplots(1, 2, figsize=(13, 5.8))
-
-cmap = plt.cm.RdBu
-im0 = axs[0].contourf(xvec, xvec, W_ideal.T, 120, cmap=cmap, vmin=-0.35, vmax=0.35)
-axs[0].set_title('Ideal State (No Classical Noise)', fontsize=14)
-axs[0].set_xlabel(r'$x$', fontsize=13)
-axs[0].set_ylabel(r'$p$', fontsize=13)
-fig.colorbar(im0, ax=axs[0])
-
-im1 = axs[1].contourf(xvec, xvec, W_recovered.T, 120, cmap=cmap, vmin=-0.35, vmax=0.35)
-axs[1].set_title(f'After Classical Noise Subtraction ($C_0 = {C0}$)', fontsize=14)
-axs[1].set_xlabel(r'$x$', fontsize=13)
-axs[1].set_ylabel(r'$p$', fontsize=13)
-fig.colorbar(im1, ax=axs[1])
-
-plt.suptitle('Non-Gaussian Test State: Squeezed Vacuum ($r=0.5$) + 10% Cat Admixture ($|\\alpha|=1.5$)',
-             fontsize=15.5, y=0.96)
-plt.tight_layout()
-plt.show()
-
-# Save the figure (download it from Colab)
-fig.savefig('non_gaussian_wigner_example.png', dpi=300, bbox_inches='tight')
-print("✅ Figure saved! Download 'non_gaussian_wigner_example.png' from the left sidebar.")
+def main():
+    import qutip as qt
+    import matplotlib.pyplot as plt
+    r=.5;alpha=1.5;cat_weight=.1;N=40;C0=.05
+    vac=qt.basis(N,0);s=qt.squeeze(N,r)*vac
+    cat=(qt.coherent(N,alpha)+qt.coherent(N,-alpha)).unit()
+    rho=(1-cat_weight)*s.proj()+cat_weight*cat.proj()
+    grid=np.linspace(-6,6,201);W=qt.wigner(rho,grid,grid)
+    noisy=convolve_wigner(W,grid,C0)
+    fig,axes=plt.subplots(1,2,figsize=(10,4))
+    mx=max(abs(W).max(),abs(noisy).max())
+    for ax,w,label in zip(axes,[W,noisy],["Ideal mixture","After additive noise"]):
+        im=ax.contourf(grid,grid,w,levels=np.linspace(-mx,mx,41),cmap="RdBu_r")
+        ax.set(xlabel="x",ylabel="p",title=label);fig.colorbar(im,ax=ax)
+    fig.tight_layout();fig.savefig("non_gaussian_wigner_verified.png",dpi=150);plt.close(fig)
+if __name__=="__main__":main()
